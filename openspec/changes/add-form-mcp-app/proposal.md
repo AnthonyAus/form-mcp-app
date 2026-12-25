@@ -24,6 +24,9 @@ system in the loop.
   - `read_answers` — the non-blocking read for a host that cannot park, or an agent that wants to look before it waits.
 - One self-contained HTML view served as a `ui://` MCP App resource. No HTTP server, no build step, no assets to
   deploy: the page is the resource.
+- Number keys `1`-`9` and `0` reach the ten most important buttons and choices while the form holds focus, so
+  a short form can be answered without a pointer — and a digit typed into a field stays a digit, never a
+  shortcut.
 - The contract is the one the `form-dynamic-artifact` skill already defines — `requestedSchema`, `sections`,
   `conditions` — so questions written for the Open Artifacts form carry over unchanged, and an existing contract file
   can be handed to `ask` as-is.

@@ -38,6 +38,10 @@
 - [ ] 5.6 Evaluate `visibleIf` and `enabledIf` over the operator table, hidden fields excluded from answers, verifying in `test/view-conditions.test.mjs`
 - [ ] 5.7 Block send on a visible required question and name it, verifying in `test/view-controls.test.mjs` that a hidden required question does not block
 - [ ] 5.8 Report height to the host and honour the display modes it offers, verifying in `test/view.test.mjs` that a size report is sent and that a host offering only inline is not given an expand control
+- [ ] 5.10 Assign number-key bindings in the fixed order — primary actions first, then choices in document order, at most ten, `0` for the tenth — verifying in `test/view-keys.test.mjs` that the first ten controls hold `1`-`9` and `0`, and an eleventh holds none
+- [ ] 5.11 Suppress bindings while the focused control is one a person types into, verifying in `test/view-keys.test.mjs` that a digit typed into each editable kind (text, number, email, date, textarea, `contenteditable`) enters the field and fires nothing, and that the keys work again once focus leaves
+- [ ] 5.12 Draw the key on every bound control from the same assignment, and ignore a digit pressed with a modifier held, verifying in `test/view-keys.test.mjs` that each cap matches its control and that a Command-held digit is left to the host
+- [ ] 5.13 Leave a hidden bound question's key inert instead of passing it on, and reassign fresh for a new contract, verifying in `test/view-keys.test.mjs`
 - [ ] 5.9 Send through `tools/call` and fall back to a message the person can send when the host refuses it, verifying in `test/view.test.mjs` both paths
 
 ## 6. Embedded guidance (`form-skill`)
@@ -51,6 +55,7 @@
 
 - [ ] 7.1 Register the server with Freehand and confirm the three host behaviours the design rests on — the form mounts from the announcing call's result, the view's `tools/call` is accepted, and a waiting call survives with progress notifications — recording the outcome in `docs/host-notes.md`
 - [ ] 7.2 Answer a form end to end in a Freehand conversation and confirm the answers arrive as JSON in the resumed turn with no prompt from the person, recording the transcript excerpt in `docs/host-notes.md`
+- [ ] 7.4 Answer a whole form with the number keys alone inside the mounted frame, confirming focus and the suppression rule behave in the host's sandbox rather than only in jsdom, recording it in `docs/host-notes.md`
 - [ ] 7.3 Check the failure paths in the host: a refused contract shows no form, an unanswered wait ends with its reason, and a replaced form refuses to send, recording each in `docs/host-notes.md`
 
 ## Workflow follow-up

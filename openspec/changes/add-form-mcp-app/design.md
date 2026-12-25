@@ -89,6 +89,22 @@ a plain resource everywhere else. All three are generated from one string, and a
 the text names exists on the running server — the precedent is `rich-media-markdown`, where drifted guidance is worse
 than none.
 
+### Number keys reach ten controls, and never take a digit from a field
+
+Bindings are assigned once, when the form is drawn: primary actions first (send, then next or finish), then choices in
+document order, up to ten, with `0` as the tenth. The key is drawn on the control it reaches, from the same assignment,
+so what is shown is what works.
+
+Two rules keep it out of the way. A digit pressed with any modifier is ignored, so a host's own number shortcuts still
+reach the host. And bindings are suppressed entirely while the focused element is one a person types into — text,
+number, email, date, textarea, search, tel, url, password, `contenteditable`, or a native `select` — so typing `12
+Marsh` into a name field types `12 Marsh`. Choice questions are drawn as choices rather than as a native `select`
+precisely so a digit can pick one and the key can be shown on it.
+
+*Alternative considered:* requiring Alt or Command with the digit. Safer against collisions, but slower to use and it
+fights the host's own tab shortcuts; the modifier rule above covers the collision without charging the common case for
+it.
+
 ## Risks / Trade-offs
 
 - **A host caps a tool call in total, not per message** → the wait would die mid-form. Mitigation: the wait ends with
@@ -103,6 +119,8 @@ than none.
 - **A view that reloads loses what was typed** → a slow form is unforgiving. Mitigation: entries are kept in the page
   across step navigation, and the server refuses a replaced ask rather than letting a stale form overwrite a newer
   one.
+- **A digit meant as an answer choosing a control instead** → the suppression rule above, and a test that types into every editable control kind and asserts nothing fires.
+- **Keys drifting from the caps drawn on screen** → both come from one assignment, and the drift check in the guidance task covers names, so a control that loses its key is caught rather than discovered.
 - **Only the subset of JSON Schema is checked** → a contract can pass here and mean something else elsewhere.
   Mitigation: refusal messages name the exact member at fault, so a mismatch is visible at the ask and not at the
   answer.
@@ -119,5 +137,6 @@ Freehand conversation and answering it, not only by unit tests.
 
 - Whether a primitive array (`"tags": ["a","b"]`) is ever worth a chip control, or whether every repeatable thing is
   rows. Deferred: the contract shape does not change if it is added later.
+- Whether the primary action should always take `1`, or `0`, once more than two actions exist (send, next, finish). Any fixed rule satisfies the specs; the choice is a matter of feel.
 - How many unanswered forms one conversation may hold before the oldest is retired. Any bounded number works; the
   specs only require that a replaced form stops accepting answers.

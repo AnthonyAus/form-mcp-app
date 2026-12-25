@@ -113,3 +113,78 @@ cannot draw it.
 
 - **WHEN** the page is drawn without being given the contract
 - **THEN** it says it has no questions rather than drawing an empty form a person might fill in
+
+### Requirement: Number keys reach the most important buttons and choices
+
+While the form holds focus, the number keys `1`-`9` and `0` SHALL reach at most ten of the form's buttons and choices,
+`1`-`9` in order and `0` for the tenth, so a form can be answered without a pointer.
+
+#### Scenario: Choosing an answer with a number
+
+- **WHEN** a question is drawn with choices and one of them holds the key `3`
+- **THEN** pressing `3` selects that choice, as though it had been clicked
+
+#### Scenario: Sending with a number
+
+- **WHEN** the send button holds a number and that number is pressed
+- **THEN** the form is sent, exactly as pressing the button does
+
+#### Scenario: More controls than keys
+
+- **WHEN** more than ten buttons and choices are drawn
+- **THEN** the first ten hold keys, and the rest are reached by pointer or Tab as usual, with no key claimed for them
+
+### Requirement: A digit typed into a field stays a digit
+
+A number key SHALL type into a control a person types into and SHALL NOT act as a shortcut there, and the shortcuts
+SHALL work again once focus leaves it.
+
+#### Scenario: A number as an answer
+
+- **WHEN** a person types `12` into a field asking for a number
+- **THEN** the field holds `12` and no bound button or choice reacts
+
+#### Scenario: Focus returns to the form
+
+- **WHEN** focus leaves a text field and returns to the form itself
+- **THEN** the number keys act as shortcuts again
+
+### Requirement: A shortcut is shown before it is used
+
+Every control that holds a number key SHALL show that key on itself, so a person can see what the numbers do without
+pressing them blind.
+
+#### Scenario: A choice marked with its key
+
+- **WHEN** a choice holds the key `2`
+- **THEN** the key is shown on that choice, and not on any other
+
+### Requirement: Number keys do not take over the keyboard
+
+A number key binding SHALL NOT interfere with the keyboard the form already has: Tab, the arrow keys and Enter SHALL
+keep working, and a number pressed while another modifier is held SHALL be left to the host.
+
+#### Scenario: Tabbing between questions
+
+- **WHEN** a person presses Tab while the form holds focus
+- **THEN** focus moves to the next control and no shortcut fires
+
+#### Scenario: A host shortcut
+
+- **WHEN** a number is pressed while a modifier such as Command or Control is held
+- **THEN** the form ignores it and the host keeps the key
+
+### Requirement: Which controls hold keys does not change under the person
+
+Key assignments SHALL be fixed when the form is drawn and SHALL NOT be reshuffled while it is on screen, and a
+question a condition hides SHALL NOT hand its key to another control.
+
+#### Scenario: A bound question is hidden
+
+- **WHEN** a question holding a number is hidden by a condition that becomes true
+- **THEN** that number does nothing, and the control beside it keeps the key it had
+
+#### Scenario: A second round of questions
+
+- **WHEN** a new contract arrives and a new form is drawn
+- **THEN** keys are assigned afresh for the new questions
