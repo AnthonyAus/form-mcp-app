@@ -72,6 +72,9 @@ export function createAskStore({ maxAsks = DEFAULT_MAX_ASKS } = {}) {
     }
     // No id: the most recent ask is the one being asked.
     const all = [...asks.values()];
+    if (all.length === 0) {
+      throw new ContractError("No ask has been made in this conversation yet.");
+    }
     return all[all.length - 1];
   }
 

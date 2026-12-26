@@ -7,6 +7,6 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createFormServer } from "../src/server.mjs";
 
-const server = createFormServer();
+const { server } = createFormServer();
 const transport = new StdioServerTransport();
 await server.connect(transport);
