@@ -54,7 +54,7 @@
 ## 7. Verification in a real conversation
 
 - [x] 7.1 Register the server with Freehand and confirm the three host behaviours the design rests on — the form mounts from the announcing call's result, the view's `tools/call` is accepted, and a waiting call survives with progress notifications — recording the outcome in `docs/host-notes.md`
-- [ ] 7.2 Answer a form end to end in a Freehand conversation and confirm the answers arrive as JSON in the resumed turn with no prompt from the person, recording the transcript excerpt in `docs/host-notes.md`
+- [x] 7.2 Answer a form end to end in a Freehand conversation and confirm the answers arrive as JSON in the resumed turn with no prompt from the person, recording the transcript excerpt in `docs/host-notes.md`
 - [ ] 7.4 Answer a whole form with the number keys alone inside the mounted frame, confirming focus and the suppression rule behave in the host's sandbox rather than only in jsdom, recording it in `docs/host-notes.md`
 - [x] 7.3 Check the failure paths in the host: a refused contract shows no form, an unanswered wait ends with its reason, and a replaced form refuses to send, recording each in `docs/host-notes.md`
 
