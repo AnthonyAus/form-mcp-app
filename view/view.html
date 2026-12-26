@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Form</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: light-dark(#1a1a1a, #e8e8e8);
+    background: light-dark(#ffffff, #16181d);
+  }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 18px 0 6px; text-transform: none; opacity: .85; }
+  .hint { opacity: .7; margin: 0 0 12px; }
+  .field { margin: 10px 0; }
+  .field > label, .field > .label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .required-mark { color: #c0392b; margin-left: 3px; }
+  input[type="text"], input[type="email"], input[type="date"], input[type="number"],
+  input[type="search"], input[type="tel"], input[type="url"], textarea, select {
+    width: 100%; padding: 7px 9px; font: inherit; color: inherit;
+    background: light-dark(#f6f6f7, #22262e); border: 1px solid light-dark(#c9c9cf, #3a4048);
+    border-radius: 6px;
+  }
+  textarea { min-height: 84px; resize: vertical; }
+  input:disabled, textarea:disabled, button:disabled { opacity: .5; }
+  .choices { display: flex; flex-wrap: wrap; gap: 6px; }
+  .choice {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border: 1px solid light-dark(#c9c9cf, #3a4048); border-radius: 999px;
+    background: light-dark(#f6f6f7, #22262e); color: inherit; font: inherit; cursor: pointer;
+  }
+  .choice[aria-pressed="true"] { background: light-dark(#dbe7ff, #2c3a55); border-color: #4a76c5; }
+  .keycap {
+    display: inline-block; min-width: 16px; padding: 0 4px; text-align: center;
+    font: 600 11px/16px ui-monospace, monospace; border-radius: 4px;
+    border: 1px solid light-dark(#b9b9c0, #4a5058);
+    background: light-dark(#ececf0, #2a2f38); opacity: .85;
+  }
+  .row { border: 1px dashed light-dark(#c9c9cf, #3a4048); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+  .row-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 6px; padding: 6px 12px;
+    border: 1px solid light-dark(#c9c9cf, #3a4048);
+    background: light-dark(#f0f0f3, #262b33); color: inherit;
+  }
+  button.primary { background: #3567c4; border-color: #3567c4; color: #fff; font-weight: 600; }
+  .actions { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
+  .status { margin-top: 10px; }
+  .error { color: #c0392b; margin: 4px 0 0; font-size: 13px; }
+  .notice { padding: 10px 12px; border-radius: 8px; background: light-dark(#f2f4f8, #22262e); }
+  .screen { display: none; }
+  .screen.current { display: block; }
+  .step-dots { display: flex; gap: 5px; margin: 8px 0; }
+  .step-dot { width: 8px; height: 8px; border-radius: 50%; background: light-dark(#c9c9cf, #3a4048); }
+  .step-dot.current { background: #3567c4; }
+  .fallback textarea { font-family: ui-monospace, monospace; font-size: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite">
+  <div id="phase-waiting" class="notice">Waiting for the questions…</div>
+</main>
+<script>
+"use strict";
+/*
+ * The form view: a hand-written page, no framework, no build. It is an MCP client talking to a
+ * host that acts as a server — JSON-RPC over postMessage, the handshake the specification writes
+ * (`ui/initialize`, then `ui/notifications/initialized`), and nothing listened for until the
+ * second has gone out.
+ *
+ * It sends through `tools/call` and falls back to a message the person can send when the host
+ * refuses, and it keeps number keys out of the way: a digit pressed with a modifier is the host's,
+ * and a digit typed into a control a person types into stays a digit.
+ */
+
+const MOUNT_PATIENCE_MS = 1500;   // how long we wait for the call's arguments and result
+const REQUEST_TIMEOUT_MS = 15000;
+const EDITABLE_TYPES = new Set([
+  "text", "number", "email", "date", "search", "tel", "url", "password", "month", "week", "time", "datetime-local",
+]);
+
+/* ---------------------------------------------------------------- the bridge */
+
+function makeBridge() {
+  let nextId = 1;
+  const pending = new Map();
+  const listeners = new Set();
+  const sender = window.parent ?? window;
+  const received = { toolInput: undefined, toolResult: undefined };
+
+  sender.addEventListener("message", (event) => {
+    const message = event.data;
+    if (!message || typeof message !== "object" || message.jsonrpc !== "2.0") return;
+    // A reply carries an id and no method. Both is a request — our own posting echoed back.
+    if (message.id !== undefined && message.method === undefined && pending.has(message.id)) {
+      const waiting = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) waiting.reject(new Error(message.error.message));
+      else waiting.resolve(message.result);
+      return;
+    }
+    if (message.method === undefined) return;
+    if (message.method === "ui/notifications/tool-input") {
+      const said = (message.params || {}).arguments;
+      if (said && typeof said === "object") received.toolInput = said;
+    }
+    if (message.method === "ui/notifications/tool-result") {
+      received.toolResult = message.params;
+    }
+    for (const listener of listeners) listener(message.method, message.params);
+  });
+
+  return {
+    received,
+    request(method, params = {}) {
+      const id = nextId++;
+      return new Promise((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        sender.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+        setTimeout(() => {
+          if (!pending.has(id)) return;
+          pending.delete(id);
+          reject(new Error(`${method} was never answered`));
+        }, REQUEST_TIMEOUT_MS);
+      });
+    },
+    notify(method, params = {}) {
+      sender.postMessage({ jsonrpc: "2.0", method, params }, "*");
+    },
+    onMessage(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+    /** The call's arguments and its result, whichever finishes first with patience. */
+    async settleMount() {
+      const deadline = Date.now() + MOUNT_PATIENCE_MS;
+      while (received.toolInput === undefined && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      return { arguments: received.toolInput, result: received.toolResult };
+    },
+  };
+}
+
+/* ------------------------------------------------------------ condition logic */
+/* The operator table, a fixed lookup — never eval. The server re-implements the same table. */
+
+const OPS = {
+  equals: (v, t) => v === t,
+  notEquals: (v, t) => v !== t,
+  in: (v, t) => Array.isArray(t) && t.includes(v),
+  notIn: (v, t) => Array.isArray(t) && !t.includes(v),
+  contains: (v, t) => (Array.isArray(v) ? v.includes(t) : typeof v === "string" && typeof t === "string" && v.includes(t)),
+  notContains: (v, t) => !(Array.isArray(v) ? v.includes(t) : typeof v === "string" && typeof t === "string" && v.includes(t)),
+  gt: (v, t) => typeof v === "number" && v > t,
+  gte: (v, t) => typeof v === "number" && v >= t,
+  lt: (v, t) => typeof v === "number" && v < t,
+  lte: (v, t) => typeof v === "number" && v <= t,
+  isEmpty: (v) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0),
+  isFilled: (v) => !(v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0)),
+};
+
+function readPath(answers, path) {
+  let current = answers;
+  for (const segment of path.split(".")) {
+    if (current === null || current === undefined) return undefined;
+    if (Array.isArray(current)) current = current[0];
+    if (typeof current !== "object") return undefined;
+    current = current[segment];
+  }
+  return current;
+}
+
+function evalExpression(expr, answers) {
+  if (!expr || typeof expr !== "object" || Array.isArray(expr)) return false;
+  const parts = [];
+  if (Array.isArray(expr.all)) parts.push(expr.all.every((c) => OPS[c.op]?.(readPath(answers, c.field), c.value)));
+  if (Array.isArray(expr.any)) parts.push(expr.any.some((c) => OPS[c.op]?.(readPath(answers, c.field), c.value)));
+  if (expr.not !== undefined) {
+    const clauses = Array.isArray(expr.not) ? expr.not : [expr.not];
+    parts.push(!clauses.every((c) => OPS[c.op]?.(readPath(answers, c.field), c.value)));
+  }
+  return parts.length > 0 && parts.every(Boolean);
+}
+
+/* ------------------------------------------------------- contract → fields */
+
+function isPlainObject(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+
+/** Flatten requestedSchema into field descriptors: scalars, nested objects, repeatable rows. */
+function describeFields(schema) {
+  const fields = [];
+  const walk = (node, prefix, requiredSet) => {
+    for (const [name, prop] of Object.entries(node.properties || {})) {
+      const path = prefix ? `${prefix}.${name}` : name;
+      const isRequired = requiredSet.has(name);
+      if (!isPlainObject(prop)) continue;
+      if (prop.type === "array" && isPlainObject(prop.items)) {
+        fields.push({
+          kind: "rows", path, name,
+          label: prop.title || name,
+          itemProperties: prop.items.properties || {},
+          itemRequired: new Set(prop.items.required || []),
+          required: isRequired,
+        });
+      } else if (prop.type === "object" && isPlainObject(prop.properties)) {
+        fields.push({ kind: "group", path, name, label: prop.title || name, required: isRequired });
+        walk(prop, path, new Set(prop.required || []));
+      } else {
+        fields.push({
+          kind: "scalar", path, name,
+          label: prop.title || name,
+          type: prop.type || "string",
+          format: prop.format,
+          enum: Array.isArray(prop.enum) ? prop.enum : undefined,
+          minimum: prop.minimum, maximum: prop.maximum, minLength: prop.minLength,
+          default: prop.default,
+          required: isRequired,
+        });
+      }
+    }
+  };
+  walk(schema, "", new Set(schema.required || []));
+  return fields;
+}
+
+/* ------------------------------------------------------------------ drawing */
+
+const app = document.getElementById("app");
+const bridge = makeBridge();
+const state = {
+  phase: "waiting",          // waiting | drawn | refused | sent
+  contract: undefined,
+  askId: undefined,
+  fields: [],
+  sections: [],
+  steps: false,
+  screen: 0,
+  answers: {},               // live mirror of the controls, for conditions
+  bindings: new Map(),       // digit -> control
+  hostContext: {},
+};
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else node.setAttribute(key, value === true ? "" : String(value));
+  }
+  for (const child of children) {
+    if (child === undefined || child === null) continue;
+    node.append(child);
+  }
+  return node;
+}
+
+function setValueAtPath(target, path, value) {
+  const segments = path.split(".");
+  let current = target;
+  for (const segment of segments.slice(0, -1)) {
+    if (!isPlainObject(current[segment])) current[segment] = {};
+    current = current[segment];
+  }
+  current[segments[segments.length - 1]] = value;
+}
+
+function setRowsAtPath(target, path, rows) {
+  setValueAtPath(target, path, rows);
+}
+
+function getPathValue(answers, path) {
+  return readPath(answers, path);
+}
+
+function conditionsFor(path) {
+  const out = { visibleIf: undefined, enabledIf: undefined };
+  for (const condition of state.contract.conditions || []) {
+    if (condition.target !== path) continue;
+    if (condition.visibleIf) out.visibleIf = condition.visibleIf;
+    if (condition.enabledIf) out.enabledIf = condition.enabledIf;
+  }
+  return out;
+}
+
+function isHidden(path) {
+  const { visibleIf } = conditionsFor(path);
+  return visibleIf ? !evalExpression(visibleIf, state.answers) : false;
+}
+
+function isEnabled(path) {
+  const { enabledIf } = conditionsFor(path);
+  return enabledIf ? evalExpression(enabledIf, state.answers) : true;
+}
+
+/** Convert a control's raw value to the answer's type. Empty means "no value". */
+function typedValue(field, raw) {
+  if (raw === "" || raw === undefined || raw === null) return undefined;
+  if (field.type === "number" || field.type === "integer") {
+    const n = Number(raw);
+    return Number.isNaN(n) ? raw : n;
+  }
+  if (field.type === "boolean") return raw === true || raw === "true";
+  return raw;
+}
+
+function collectAnswers() {
+  const answers = {};
+  for (const field of state.fields) {
+    if (isHidden(field.path)) continue;          // hidden questions are neither asked for nor answered
+    if (field.kind === "rows") {
+      const container = document.querySelector(`[data-rows="${field.path}"]`);
+      const rows = [];
+      if (container) {
+        for (const row of container.querySelectorAll(".row")) {
+          const entry = {};
+          for (const [subName, subProp] of Object.entries(field.itemProperties)) {
+            const control = row.querySelector(`[data-row-field="${subName}"]`);
+            if (!control) continue;
+            const value = control.type === "checkbox" ? control.checked : control.value;
+            const typed = typedValue({ type: subProp.type }, control.type === "checkbox" ? value : value);
+            if (typed !== undefined) entry[subName] = typed;
+          }
+          rows.push(entry);
+        }
+      }
+      if (rows.length > 0 || field.required) setRowsAtPath(answers, field.path, rows);
+      continue;
+    }
+    if (field.kind === "group") continue;        // groups are containers, not answers themselves
+    const control = document.querySelector(`[data-field="${field.path}"]`);
+    if (!control) continue;
+    let raw;
+    if (control.type === "checkbox") raw = control.checked;
+    else if (control.classList.contains("choice-group")) {
+      const picked = control.querySelector('.choice[aria-pressed="true"]');
+      raw = picked ? picked.dataset.value : "";
+    } else raw = control.value;
+    const value = typedValue(field, raw);
+    if (value !== undefined) setValueAtPath(answers, field.path, value);
+  }
+  return answers;
+}
+
+/** Conditions run over what the person has typed so far. */
+function refreshAnswersMirror() {
+  const raw = {};
+  for (const field of state.fields) {
+    if (field.kind !== "scalar") continue;
+    const control = document.querySelector(`[data-field="${field.path}"]`);
+    if (!control) continue;
+    let value;
+    if (control.classList.contains("choice-group")) {
+      const picked = control.querySelector('.choice[aria-pressed="true"]');
+      value = picked ? picked.dataset.value : "";
+    } else if (control.type === "checkbox") {
+      value = control.checked;
+    } else {
+      value = control.value;
+    }
+    setValueAtPath(raw, field.path, typedValue(field, value));
+  }
+  state.answers = raw;
+}
+
+function applyConditions() {
+  refreshAnswersMirror();
+  for (const field of state.fields) {
+    const hidden = isHidden(field.path);
+    const enabled = isEnabled(field.path);
+    for (const wrapper of document.querySelectorAll(`[data-wrap="${field.path}"]`)) {
+      wrapper.hidden = hidden;
+    }
+    const control = document.querySelector(`[data-field="${field.path}"]`);
+    if (!control) continue;
+    if (control.classList.contains("choice-group")) {
+      if (hidden || !enabled) control.dataset.disabled = "true";
+      else delete control.dataset.disabled;
+      control.setAttribute("aria-disabled", String(hidden || !enabled));
+    } else {
+      control.disabled = hidden || !enabled;
+    }
+  }
+  reportSize();
+}
+
+/* number keys ---------------------------------------------------------------- */
+
+const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
+
+function isEditableFocused() {
+  const active = document.activeElement;
+  if (!active) return false;
+  const tag = active.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") return EDITABLE_TYPES.has((active.type || "text").toLowerCase());
+  if (active.isContentEditable) return true;
+  const ce = active.getAttribute?.("contenteditable");
+  return ce !== null && ce !== undefined && ce !== "false";
+}
+
+/** Assign bindings once per draw: primary actions first (send, then next/finish), then choices
+ *  in document order, at most ten, `0` for the tenth. Hidden controls keep their key inert. */
+function assignKeys() {
+  state.bindings = new Map();
+  for (const cap of document.querySelectorAll(".keycap")) cap.remove();
+  const primary = [];
+  const send = document.getElementById("btn-send");
+  if (send && !send.hidden) primary.push(send);
+  const next = document.getElementById("btn-next");
+  if (next && !next.hidden) primary.push(next);
+  const choices = [...document.querySelectorAll(".choice")];
+  const ordered = [...primary, ...choices];
+  let index = 0;
+  for (const control of ordered) {
+    if (index >= DIGITS.length) break;
+    const digit = DIGITS[index];
+    state.bindings.set(digit, control);
+    control.dataset.key = digit;
+    if (!control.querySelector(".keycap")) {
+      control.append(el("span", { class: "keycap", text: digit, "aria-hidden": "true" }));
+    }
+    index += 1;
+  }
+}
+
+function onKeydown(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return; // the host keeps it
+  if (!/^[0-9]$/.test(event.key)) return;
+  if (isEditableFocused()) return;                      // a digit typed into a field stays a digit
+  const control = state.bindings.get(event.key);
+  if (!control) return;
+  if (control.hidden || control.closest("[hidden]")) return;  // a hidden bound control's key is inert
+  event.preventDefault();
+  control.click();
+}
+
+/* size and display modes ------------------------------------------------------ */
+
+function reportSize() {
+  const height = Math.ceil(document.documentElement.scrollHeight);
+  if (height > 0) bridge.notify("ui/notifications/size-changed", { height });
+}
+
+function displayModes() {
+  const available = state.hostContext.availableDisplayModes;
+  return Array.isArray(available) ? available : [];
+}
+
+/* ------------------------------------------------------------------ render */
+
+function renderChoiceField(field) {
+  const group = el("div", { class: "choices choice-group", role: "radiogroup", "data-field": field.path, "aria-label": field.label });
+  for (const value of field.enum) {
+    const choice = el("button", {
+      type: "button", class: "choice", role: "radio",
+      "aria-pressed": String(field.default === value),
+      dataset: { value: String(value) },
+      onclick: (event) => {
+        if (group.dataset.disabled) return;
+        for (const sibling of group.querySelectorAll(".choice")) {
+          sibling.setAttribute("aria-pressed", String(sibling === event.currentTarget));
+        }
+        group.setAttribute("data-picked", String(value));
+        applyConditions();
+      },
+      text: String(value),
+    });
+    group.append(choice);
+  }
+  if (field.default !== undefined) group.setAttribute("data-picked", String(field.default));
+  return group;
+}
+
+function renderScalar(field) {
+  let control;
+  if (field.enum) return renderChoiceField(field);
+  const attrs = { "data-field": field.path, id: `f-${field.path.replace(/\./g, "-")}` };
+  if (field.format === "textarea") {
+    control = el("textarea", attrs);
+  } else if (field.format === "email") {
+    control = el("input", { ...attrs, type: "email" });
+  } else if (field.format === "date") {
+    control = el("input", { ...attrs, type: "date" });
+  } else if (field.type === "number" || field.type === "integer") {
+    control = el("input", {
+      ...attrs, type: "number",
+      ...(field.minimum !== undefined ? { min: field.minimum } : {}),
+      ...(field.maximum !== undefined ? { max: field.maximum } : {}),
+    });
+  } else if (field.type === "boolean") {
+    control = el("input", { ...attrs, type: "checkbox" });
+  } else {
+    control = el("input", { ...attrs, type: "text" });
+  }
+  if (field.minLength !== undefined && "minLength" in control) control.setAttribute("minlength", field.minLength);
+  if (field.default !== undefined && field.type !== "boolean") control.value = String(field.default);
+  if (field.type === "boolean" && field.default === true) control.checked = true;
+  control.addEventListener("input", applyConditions);
+  control.addEventListener("change", applyConditions);
+  return control;
+}
+
+function renderRows(field) {
+  const container = el("div", { "data-rows": field.path });
+  const addItem = (rowIndex) => {
+    const row = el("div", { class: "row", "data-row-index": String(rowIndex) });
+    const head = el("div", { class: "row-head" });
+    head.append(el("span", { text: `Row ${rowIndex + 1}` }));
+    const remove = el("button", {
+      type: "button", text: "Remove",
+      onclick: () => { row.remove(); renumberRows(field, container); applyConditions(); },
+    });
+    head.append(remove);
+    row.append(head);
+    for (const [subName, subProp] of Object.entries(field.itemProperties)) {
+      const subField = {
+        kind: "scalar", path: `${field.path}.${subName}`, name: subName,
+        label: subProp.title || subName,
+        type: subProp.type || "string", format: subProp.format,
+        enum: Array.isArray(subProp.enum) ? subProp.enum : undefined,
+        minimum: subProp.minimum, maximum: subProp.maximum,
+        default: subProp.default, required: field.itemRequired.has(subName),
+      };
+      const wrap = el("div", { class: "field", "data-row-field-wrap": subName });
+      wrap.append(el("label", { text: subField.label + (subField.required ? "" : ""), for: `r${rowIndex}-${subName}` }));
+      const control = renderScalar(subField);
+      control.setAttribute("data-row-field", subName);
+      control.setAttribute("data-row-path", field.path);
+      wrap.append(control);
+      row.append(wrap);
+    }
+    container.append(row);
+    renumberRows(field, container);
+  };
+  const add = el("button", { type: "button", text: "Add row", onclick: () => addItem(container.querySelectorAll(".row").length) });
+  const block = el("div", {}, container, add);
+  return block;
+}
+
+function renumberRows(field, container) {
+  [...container.querySelectorAll(".row")].forEach((row, i) => {
+    row.dataset.rowIndex = String(i);
+    const label = row.querySelector(".row-head span");
+    if (label) label.textContent = `Row ${i + 1}`;
+  });
+}
+
+function renderField(field, mount) {
+  const wrap = el("div", { class: "field", "data-wrap": field.path });
+  const label = el("label", { for: `f-${field.path.replace(/\./g, "-")}`, text: field.label });
+  if (field.required) label.append(el("span", { class: "required-mark", text: "*", "aria-label": "required" }));
+  wrap.append(label);
+  if (field.kind === "rows") {
+    wrap.append(renderRows(field));
+  } else if (field.kind === "group") {
+    // A nested object is a container; its leaves are drawn under it by the caller.
+    wrap.append(el("div", { class: "hint", text: "" }));
+  } else {
+    wrap.append(renderScalar(field));
+  }
+  const error = el("p", { class: "error", hidden: true, "data-error-for": field.path });
+  wrap.append(error);
+  mount.append(wrap);
+}
+
+function screens() {
+  const sections = state.sections;
+  if (sections.length === 0) return [{ title: undefined, fields: null }];
+  if (!state.steps) return [{ title: undefined, fields: null }]; // stacked: one screen with all sections
+  return sections.map((section) => ({ title: section.title || section.id, fields: section.fields }));
+}
+
+function renderForm() {
+  app.textContent = "";
+  state.phase = "drawn";
+  state.screen = 0;
+
+  app.append(el("h1", { text: state.contract.title || "Form" }));
+  if (state.contract.message) app.append(el("p", { class: "hint", text: state.contract.message }));
+
+  const body = el("div", { id: "form-body" });
+  app.append(body);
+
+  const all = state.fields;
+  const inAnySection = new Set();
+  for (const section of state.sections) for (const path of section.fields || []) inAnySection.add(path);
+  const loose = all.filter((f) => !inAnySection.has(f.path));
+  const fieldsAt = (paths) => paths.map((path) => all.find((f) => f.path === path)).filter(Boolean);
+
+  if (state.steps && state.sections.length > 1) {
+    // A wizard: one section per screen, with the screens kept in the page so what was typed
+    // survives moving between them.
+    const dots = el("div", { class: "step-dots" });
+    state.sections.forEach((_, i) => dots.append(el("span", { class: "step-dot" + (i === 0 ? " current" : "") })));
+    body.append(dots);
+    state.dots = dots;
+    state.sections.forEach((section, i) => {
+      const node = el("div", { class: "screen" + (i === 0 ? " current" : ""), "data-screen": String(i) });
+      if (section.title || section.id) node.append(el("h2", { text: section.title || section.id }));
+      for (const field of fieldsAt(section.fields || [])) renderField(field, node);
+      body.append(node);
+    });
+    if (loose.length > 0) {
+      const node = el("div", { class: "screen", "data-screen": String(state.sections.length) });
+      for (const field of loose) renderField(field, node);
+      body.append(node);
+    }
+  } else {
+    // Stacked: sections with their headings in contract order, loose fields after.
+    if (state.sections.length > 0) {
+      for (const section of state.sections) {
+        if (section.title || section.id) body.append(el("h2", { text: section.title || section.id }));
+        const node = el("div", { class: "screen current" });
+        for (const field of fieldsAt(section.fields || [])) renderField(field, node);
+        body.append(node);
+      }
+      if (loose.length > 0) {
+        const node = el("div", { class: "screen current" });
+        for (const field of loose) renderField(field, node);
+        body.append(node);
+      }
+    } else {
+      const node = el("div", { class: "screen current" });
+      for (const field of all) renderField(field, node);
+      body.append(node);
+    }
+  }
+
+  const actions = el("div", { class: "actions" });
+  if (state.steps && state.sections.length > 1) {
+    const back = el("button", {
+      type: "button", id: "btn-back", text: "Back",
+      onclick: () => gotoScreen(state.screen - 1),
+    });
+    const next = el("button", {
+      type: "button", id: "btn-next", text: "Next",
+      onclick: () => {
+        const nodes = [...app.querySelectorAll(".screen")];
+        if (state.screen >= nodes.length - 1) sendAnswers();
+        else gotoScreen(state.screen + 1);
+      },
+    });
+    actions.append(back, next);
+  }
+  if (displayModes().includes("fullscreen")) {
+    actions.append(el("button", {
+      type: "button", id: "btn-expand", text: "Expand",
+      onclick: () => bridge.request("ui/request-display-mode", { mode: "fullscreen" }).catch(() => {}),
+    }));
+  }
+  actions.append(el("button", {
+    type: "button", id: "btn-send", class: "primary", text: "Send",
+    onclick: () => sendAnswers(),
+  }));
+  app.append(actions);
+  app.append(el("div", { class: "status", id: "status" }));
+
+  applyConditions();
+  assignKeys();
+  reportSize();
+}
+
+function gotoScreen(index) {
+  const nodes = [...app.querySelectorAll(".screen")];
+  if (index < 0 || index >= nodes.length) return;
+  nodes.forEach((node, i) => node.classList.toggle("current", i === index));
+  if (state.dots) {
+    [...state.dots.children].forEach((dot, i) => dot.classList.toggle("current", i === index));
+  }
+  state.screen = index;
+  const back = document.getElementById("btn-back");
+  const next = document.getElementById("btn-next");
+  if (back) back.disabled = index === 0;
+  if (next) next.textContent = index === nodes.length - 1 ? "Finish" : "Next";
+  assignKeys();
+  reportSize();
+}
+
+/* ------------------------------------------------------------------ sending */
+
+function validateVisibleRequired() {
+  const answers = collectAnswers();
+  const missing = [];
+  const required = state.contract.requestedSchema.required || [];
+  for (const name of required) {
+    if (isHidden(name)) continue;
+    const value = getPathValue(answers, name);
+    if (value === undefined || value === null || value === "") missing.push(name);
+  }
+  for (const field of state.fields) {
+    if (field.kind === "rows" && field.required && !isHidden(field.path)) {
+      const rows = getPathValue(answers, field.path) || [];
+      if (rows.length === 0) missing.push(field.path);
+    }
+  }
+  return missing;
+}
+
+function showMissing(missing) {
+  for (const error of app.querySelectorAll(".error")) error.hidden = true;
+  for (const path of missing) {
+    const error = app.querySelector(`[data-error-for="${path}"]`);
+    if (error) {
+      const field = state.fields.find((f) => f.path === path);
+      error.textContent = `${field ? field.label : path} is required`;
+      error.hidden = false;
+    }
+  }
+}
+
+async function sendAnswers() {
+  const missing = validateVisibleRequired();
+  if (missing.length > 0) {
+    showMissing(missing);
+    const status = document.getElementById("status");
+    if (status) status.textContent = "";
+    return;
+  }
+  const answers = collectAnswers();
+  const status = document.getElementById("status");
+  try {
+    const result = await bridge.request("tools/call", {
+      name: "submit_answers",
+      arguments: { ...(state.askId ? { askId: state.askId } : {}), answers },
+    });
+    if (result?.isError) {
+      // The server refused the answers: say what is wrong and keep the entries so they can fix it.
+      if (status) status.textContent = result?.content?.[0]?.text || "The server refused the answers";
+      return;
+    }
+    state.phase = "sent";
+    app.querySelectorAll("input, textarea, button, select").forEach((c) => { c.disabled = true; });
+    if (status) status.textContent = "Answers received. Thank you.";
+    reportSize();
+  } catch (err) {
+    // The host refused the call itself: the answers still have somewhere to go.
+    offerFallback(err.message);
+  }
+}
+
+/** When the host refuses the call, the answers still have somewhere to go: a message the person
+ *  can send, through `ui/message` into the composer, plus a copy they can read. */
+function offerFallback(reason) {
+  if (document.getElementById("fallback")) return;
+  const answers = collectAnswers();
+  const text = JSON.stringify(answers, null, 2);
+  const box = el("div", { class: "notice fallback", id: "fallback" });
+  box.append(el("p", { text: `The form could not send your answers (${reason}). You can send them yourself:` }));
+  const area = el("textarea", { readonly: true, "data-fallback": "true" });
+  area.value = text;
+  box.append(area);
+  const put = el("button", {
+    type: "button", text: "Put in the message box",
+    onclick: () => bridge.request("ui/message", { text, role: "user" }).catch(() => {}),
+  });
+  box.append(put);
+  app.append(box);
+  reportSize();
+}
+
+/* -------------------------------------------------------------------- boot */
+
+function drawFrom(arguments_, result) {
+  const contract = arguments_?.contract;
+  if (!contract || typeof contract !== "object") {
+    state.phase = "refused";
+    app.textContent = "";
+    app.append(el("div", { class: "notice", id: "no-questions" },
+      el("p", { text: "This form has no questions: the call that mounted it carried no contract." })));
+    reportSize();
+    return;
+  }
+  state.contract = contract;
+  state.askId = result?.structuredContent?.askId;
+  state.fields = describeFields(contract.requestedSchema || {});
+  state.sections = Array.isArray(contract.sections) ? contract.sections : [];
+  const layoutMode = contract.layout?.mode
+    || (Array.isArray(contract.sections) ? contract.sections.find((s) => s?.layout?.mode)?.layout?.mode : undefined);
+  state.steps = layoutMode === "steps";
+  state.answers = {};
+  renderForm();
+}
+
+async function boot() {
+  document.addEventListener("keydown", onKeydown);
+  let hello = null;
+  try {
+    hello = await bridge.request("ui/initialize", {
+      appCapabilities: {},
+      clientInfo: { name: "form", version: "0.1.0" },
+      protocolVersion: "2026-01-26",
+    });
+  } catch {
+    // A host that declines the greeting still carries the bridge.
+  }
+  bridge.notify("ui/notifications/initialized");
+  if (hello && isPlainObject(hello)) state.hostContext = hello.hostContext || {};
+  const mount = await bridge.settleMount();
+  drawFrom(mount.arguments, mount.result);
+}
+
+/* Test and debug surface: the state, and the two things a host does to us. */
+window.__form = {
+  state,
+  bridge,
+  ready: boot(),
+  redraw: (arguments_, result) => drawFrom(arguments_, result),
+  collectAnswers,
+  bindings: () => state.bindings,
+};
+</script>
+</body>
+</html>
