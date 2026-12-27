@@ -28,7 +28,10 @@ answers back as JSON in the tool result that resumes your turn.
 
 1. Call \`ask\` with a \`contract\`. It validates the contract and returns at once — the form is drawn
    only once this announcing call has returned, so never expect the page while the call is still open.
-   The result carries the ask's \`askId\`.
+   The result carries the ask's \`askId\`. Pass the contract inline, as one JSON argument on the
+   announcing call itself; do not pipe it from stdin or a file. A host that restores the page's
+   arguments from the announcing call's command line will mount an empty card when the contract never
+   appears on that line: the server validates seven questions and the page draws none.
 2. Call \`wait_for_answers\` next, with that \`askId\` and a \`timeoutSeconds\` bound if you like.
    **This is the call that resumes the turn.** The moment the person sends the form, the wait returns
    with their answers as JSON; you need no further prompt from them. The wait emits progress while it
@@ -80,6 +83,8 @@ focus, and a digit typed into a field stays a digit.
   person can send; \`read_answers\` still finds them if they arrive by any route.
 - If Send does nothing inside the card, look at the host's frame sandbox: a missing \`allow-forms\`
   anywhere in the frame chain makes submit buttons silently inert.
+- A card that draws no questions means the page never received the contract. Re-issue the \`ask\` with
+  the contract as an inline JSON argument on the call; a piped contract leaves the card blank.
 `;
 
 /**
