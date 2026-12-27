@@ -5,8 +5,31 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createAskStore } from "../src/asks.mjs";
+
+/**
+ * Every file under the package, minus the ones that are never evidence of a runtime write. The
+ * root comes from this file's own location, so the check holds in a clone, an archive or an
+ * installed copy alike — it asks no command but node.
+ */
+const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+function packageFiles() {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === ".git") continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else found.push(full);
+    }
+  };
+  walk(PACKAGE_ROOT);
+  return found.sort();
+}
 
 const CONTRACT = {
   title: "Answers test",
@@ -37,15 +60,11 @@ test("answers are held for a live ask and readable after the fact", () => {
 });
 
 test("nothing is written to disk during a submit", () => {
-  const repo = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
-  const snapshot = () =>
-    execFileSync("bash", ["-lc", `cd "${repo}" && find . -path ./node_modules -prune -o -path ./.git -prune -o -type f -print | sort`], { encoding: "utf8" });
-  const before = snapshot();
+  const before = packageFiles();
   const store = createAskStore();
   const ask = store.record(CONTRACT);
   store.submit(ask.id, { name: "Ada", topic: "billing" });
-  const after = snapshot();
-  assert.equal(before, after, "no file may appear under the repo when answers are submitted");
+  assert.deepEqual(packageFiles(), before, "no file may appear under the package when answers are submitted");
 });
 
 test("a wrong type is refused with the failing field named", () => {

@@ -4,21 +4,45 @@
   "description": "An MCP server that turns a JSON contract of questions into a form drawn in the conversation, and returns the answers as JSON.",
   "type": "module",
   "license": "MIT",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "mcp-app",
+    "model-context-protocol",
+    "form",
+    "survey",
+    "questionnaire",
+    "intake",
+    "stdio"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AnthonyAus/form-mcp-app.git"
+  },
+  "homepage": "https://github.com/AnthonyAus/form-mcp-app#readme",
+  "bugs": {
+    "url": "https://github.com/AnthonyAus/form-mcp-app/issues"
+  },
   "engines": {
     "node": ">=20"
   },
   "bin": {
     "form": "bin/form.mjs"
   },
+  "files": [
+    "bin",
+    "src",
+    "view"
+  ],
   "scripts": {
     "test": "node --test",
     "start": "node bin/form.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.17.0",
-    "zod": "^3.25.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "jsdom": "^26.0.0"
+    "jsdom": "^31.3.0"
   }
 }

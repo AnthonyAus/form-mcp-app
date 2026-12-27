@@ -7,7 +7,9 @@ the view is a `ui://` resource and the server is plain ESM JavaScript.
 ## Commands
 
 - **Run:** `node bin/form.mjs` (starts the server on stdio; a host spawns it)
-- **Test:** `npm test` (`node --test`; works from a fresh clone after `npm install`)
+- **Test:** `npm test` (`node --test`; works from a clone, an archive or an installed copy — the
+  suite asks no command but node)
+- **Pack:** `npm pack` (ships `bin`, `src` and `view` only; tests and notes stay in the repo)
 - **Verify:** point an MCP host at `bin/form.mjs`, call `ask` with a contract,
   answer the drawn form, and confirm the answers come back as JSON in the
   resumed tool result.
