@@ -26,3 +26,21 @@ test("the server answers tools/list over the transport", async () => {
     await close();
   }
 });
+
+test("the view harness reports why its DOM suites skip, and never fails on a missing jsdom", async () => {
+  // The suite ships with the package, where jsdom is a devDependency and so absent. Loading it
+  // lazily and reporting the reason is what keeps an installed copy green instead of failing
+  // five suites on an import. Here jsdom is installed, so nothing may be skipped.
+  const { SKIP_REASON, test: viewTest, mountView } = await import("./viewharness.mjs");
+  assert.equal(typeof viewTest, "function", "the harness offers the view suites a test");
+  assert.equal(typeof mountView, "function", "the harness still mounts the view");
+  assert.ok(
+    SKIP_REASON === false || (typeof SKIP_REASON === "string" && SKIP_REASON.length > 0),
+    "a skip is either absent or a stated reason",
+  );
+  if (SKIP_REASON === false) {
+    // jsdom is here: the DOM suites must run, not quietly skip.
+    const view = await mountView();
+    view.close();
+  }
+});

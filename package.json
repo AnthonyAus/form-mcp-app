@@ -32,7 +32,9 @@
   "files": [
     "bin",
     "src",
-    "view"
+    "view",
+    "test",
+    "openspec"
   ],
   "scripts": {
     "test": "node --test",

@@ -3,9 +3,8 @@
  * rows, and the required check that blocks a send and names what is missing.
  */
 
-import test from "node:test";
 import assert from "node:assert/strict";
-import { mountView } from "./viewharness.mjs";
+import { mountView, test } from "./viewharness.mjs";
 
 async function draw(contract) {
   const view = await mountView();

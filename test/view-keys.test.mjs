@@ -4,9 +4,8 @@
  * is hidden, suppressed while a person types, and left to the host with a modifier.
  */
 
-import test from "node:test";
 import assert from "node:assert/strict";
-import { mountView } from "./viewharness.mjs";
+import { mountView, test } from "./viewharness.mjs";
 
 /** A contract with no required fields, so a stray Send actually sends. */
 function choicesContract(choiceCount, { hidden = false } = {}) {

@@ -8,7 +8,28 @@
  */
 
 import { readFileSync } from "node:fs";
-import { JSDOM } from "jsdom";
+import nodeTest from "node:test";
+
+/**
+ * jsdom is a devDependency, so it is present in a clone and absent in an installed copy. It is
+ * loaded lazily and reported rather than imported at the top, so the suites that need a DOM skip
+ * with a reason instead of failing on a missing module.
+ */
+let JSDOM = null;
+let jsdomFault = null;
+try {
+  ({ JSDOM } = await import("jsdom"));
+} catch (err) {
+  jsdomFault = err;
+}
+
+/** Why a DOM suite skips, or false when jsdom is there to run it. */
+export const SKIP_REASON = jsdomFault
+  ? "jsdom is a devDependency and is not installed with the package"
+  : false;
+
+/** `test` for the view suites: skips the whole file's worth of DOM work when jsdom is absent. */
+export const test = (name, fn) => nodeTest(name, SKIP_REASON ? { skip: SKIP_REASON } : {}, fn);
 
 const VIEW_HTML = readFileSync(new URL("../view/view.html", import.meta.url), "utf8");
 

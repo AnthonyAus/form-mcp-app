@@ -4,13 +4,13 @@
  * `tools/call` with a message-the-person-can-send as the fallback.
  */
 
-import test from "node:test";
+import nodeTest from "node:test";
 import assert from "node:assert/strict";
 import { connectServer } from "./harness.test.mjs";
 import { VIEW_RESOURCE_URI, VIEW_RESOURCE_MIME } from "../src/server.mjs";
-import { mountView, CONTRACT, until } from "./viewharness.mjs";
+import { mountView, CONTRACT, until, test } from "./viewharness.mjs";
 
-test("reading the ui:// resource returns the page with the MCP App content type", async () => {
+nodeTest("reading the ui:// resource returns the page with the MCP App content type", async () => {
   const { client, close } = await connectServer();
   try {
     const list = await client.listResources();

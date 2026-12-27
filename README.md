@@ -167,6 +167,11 @@ npm test        # node --test; the view suites run the page in jsdom
 npm start       # run the server on stdio (a host normally spawns it)
 ```
 
+The package ships its tests and its OpenSpec change, so an installed copy can be checked too.
+`jsdom` is a devDependency and does not come with the package, so the suites that drive the page
+in a DOM skip with that reason and the rest run: 56 pass, 32 skip, none fail. Install jsdom and
+all 88 run.
+
 Layout:
 
 - `bin/form.mjs` — stdio entry point

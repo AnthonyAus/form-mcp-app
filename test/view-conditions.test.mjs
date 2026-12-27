@@ -3,9 +3,8 @@
  * field is neither asked for nor answered.
  */
 
-import test from "node:test";
 import assert from "node:assert/strict";
-import { mountView } from "./viewharness.mjs";
+import { mountView, test } from "./viewharness.mjs";
 
 const CONTRACT = {
   requestedSchema: {
